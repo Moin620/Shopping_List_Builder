@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="en" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shopping List Builder</title>
+  <script src="/_sdk/data_sdk.js"></script>
+  <script src="/_sdk/element_sdk.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      box-sizing: border-box;
+    }
+    
+    .checkbox-custom {
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border: 2px solid #d1d5db;
+      border-radius: 6px;
+      cursor: pointer;
+      position: relative;
+      flex-shrink: 0;
+      transition: all 0.2s;
+    }
+    
+    .checkbox-custom:checked {
+      background-color: #10b981;
+      border-color: #10b981;
+    }
+    
+    .checkbox-custom:checked::after {
+      content: '✓';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      color: white;
+      font-size: 16px;
+      font-weight: bold;
+    }
+    
+    .item-bought {
+      opacity: 0.6;
+    }
+    
+    .item-bought .item-name {
+      text-decoration: line-through;
+    }
+    
+    .delete-btn {
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+    
+    .shopping-item:hover .delete-btn {
+      opacity: 1;
+    }
+    
+    .quantity-input {
+      width: 50px;
+    }
+    
+    .unit-input {
+      width: 60px;
+    }
+  </style>
+  <style>@view-transition { navigation: auto; }</style>
+ </head>
+ <body class="h-full">
+  <div id="app" class="h-full w-full overflow-auto" style="background-color: #f0f9ff;">
+   <div class="max-w-2xl mx-auto p-6">
+    <header class="mb-8 text-center">
+     <h1 id="listTitle" class="text-4xl font-bold mb-2" style="color: #0c4a6e;">My Shopping List</h1>
+     <p class="text-lg" style="color: #475569;">Keep track of what you need to buy</p>
+    </header>
+    <div class="bg-white rounded-xl shadow-lg p-6 mb-6">
+     <form id="addItemForm" class="flex flex-col gap-4">
+      <div class="flex gap-3"><input type="text" id="itemName" placeholder="Item name" required class="flex-1 px-4 py-3 border-2 rounded-lg focus:outline-none focus:border-blue-500 transition-colors" style="border-color: #cbd5e1; color: #1e293b;"> <input type="number" id="itemQuantity" placeholder="Qty" min="1" value="1" required class="quantity-input px-3 py-3 border-2 rounded-lg focus:outline-none focus:border-blue-500 transition-colors" style="border-color: #cbd5e1; color: #1e293b;"> <input type="text" id="itemUnit" placeholder="Unit" value="pcs" class="unit-input px-3 py-3 border-2 rounded-lg focus:outline-none focus:border-blue-500 transition-colors" style="border-color: #cbd5e1; color: #1e293b;">
+      </div><button type="submit" id="addButton" class="w-full py-3 rounded-lg font-semibold text-white transition-colors" style="background-color: #0284c7;"> ➕ <span id="addButtonText">Add Item</span> </button>
+     </form>
+    </div>
+    <div class="bg-white rounded-xl shadow-lg p-6">
+     <div id="emptyState" class="text-center py-12 hidden">
+      <div class="text-6xl mb-4">
+       🛒
+      </div>
+      <p id="emptyMessage" class="text-xl" style="color: #64748b;">Your shopping list is empty</p>
+      <p class="text-sm mt-2" style="color: #94a3b8;">Add your first item above to get started!</p>
+     </div>
+     <div id="itemsList" class="space-y-3"></div>
+    </div>
+    <div id="summary" class="mt-6 text-center hidden">
+     <p class="text-lg" style="color: #475569;"><span id="totalItems">0</span> items • <span id="boughtItems">0</span> bought • <span id="remainingItems">0</span> remaining</p>
+    </div>
+   </div>
+  </div>
+  <script>
+    // Local Storage Data SDK Implementation
+    window.dataSdk = {
+      dataHandler: null,
+
+      init(dataHandler) {
+        this.dataHandler = dataHandler;
+        // Load items from localStorage
+        const storedItems = localStorage.getItem('shoppingListItems');
+        const items = storedItems ? JSON.parse(storedItems) : [];
+        dataHandler.onDataChanged(items);
+        return { isOk: true };
+      },
+
+      async create(item) {
+        try {
+          const storedItems = localStorage.getItem('shoppingListItems');
+          const items = storedItems ? JSON.parse(storedItems) : [];
+          item.__backendId = item.id; // Set backend ID
+          items.push(item);
+          localStorage.setItem('shoppingListItems', JSON.stringify(items));
+          // Trigger onDataChanged by re-initializing or directly calling
+          // Since init sets the handler, we need to call it manually
+          // Assuming dataHandler is set in init
+          if (window.dataSdk.dataHandler) {
+            window.dataSdk.dataHandler.onDataChanged(items);
+          }
+          return { isOk: true };
+        } catch (error) {
+          console.error('Error creating item:', error);
+          return { isOk: false };
+        }
+      },
+
+      async update(item) {
+        try {
+          const storedItems = localStorage.getItem('shoppingListItems');
+          const items = storedItems ? JSON.parse(storedItems) : [];
+          const index = items.findIndex(i => i.__backendId === item.__backendId);
+          if (index !== -1) {
+            items[index] = item;
+            localStorage.setItem('shoppingListItems', JSON.stringify(items));
+            if (window.dataSdk.dataHandler) {
+              window.dataSdk.dataHandler.onDataChanged(items);
+            }
+          }
+          return { isOk: true };
+        } catch (error) {
+          console.error('Error updating item:', error);
+          return { isOk: false };
+        }
+      },
+
+      async delete(item) {
+        try {
+          const storedItems = localStorage.getItem('shoppingListItems');
+          const items = storedItems ? JSON.parse(storedItems) : [];
+          const filteredItems = items.filter(i => i.__backendId !== item.__backendId);
+          localStorage.setItem('shoppingListItems', JSON.stringify(filteredItems));
+          if (window.dataSdk.dataHandler) {
+            window.dataSdk.dataHandler.onDataChanged(filteredItems);
+          }
+          return { isOk: true };
+        } catch (error) {
+          console.error('Error deleting item:', error);
+          return { isOk: false };
+        }
+      }
+    };
+  </script>
+  <script>
+    const defaultConfig = {
+      list_title: "My Shopping List",
+      add_button_text: "Add Item",
+      empty_message: "Your shopping list is empty",
+      background_color: "#f0f9ff",
+      surface_color: "#ffffff",
+      text_color: "#1e293b",
+      primary_action_color: "#0284c7",
+      secondary_action_color: "#64748b",
+      font_family: "system-ui",
+      font_size: 16
+    };
+
+    let items = [];
+    let isInitialized = false;
+
+    const dataHandler = {
+      onDataChanged(data) {
+        items = data;
+        renderItems();
+        updateSummary();
+      }
+    };
+
+    async function initializeApp() {
+      const initResult = await window.dataSdk.init(dataHandler);
+      if (!initResult.isOk) {
+        console.error("Failed to initialize data SDK");
+        return;
+      }
+      isInitialized = true;
+    }
+
+    function renderItems() {
+      const itemsList = document.getElementById('itemsList');
+      const emptyState = document.getElementById('emptyState');
+      const summary = document.getElementById('summary');
+      
+      if (items.length === 0) {
+        itemsList.innerHTML = '';
+        emptyState.classList.remove('hidden');
+        summary.classList.add('hidden');
+        return;
+      }
+      
+      emptyState.classList.add('hidden');
+      summary.classList.remove('hidden');
+      
+      const existingItems = new Map(
+        [...itemsList.children].map(el => [el.dataset.itemId, el])
+      );
+      
+      const sortedItems = [...items].sort((a, b) => {
+        if (a.bought !== b.bought) return a.bought ? 1 : -1;
+        return new Date(b.createdAt) - new Date(a.createdAt);
+      });
+      
+      sortedItems.forEach(item => {
+        if (existingItems.has(item.__backendId)) {
+          updateItemElement(existingItems.get(item.__backendId), item);
+          existingItems.delete(item.__backendId);
+        } else {
+          itemsList.appendChild(createItemElement(item));
+        }
+      });
+      
+      existingItems.forEach(el => el.remove());
+    }
+
+    function createItemElement(item) {
+      const div = document.createElement('div');
+      div.className = `shopping-item flex items-center gap-3 p-4 rounded-lg border-2 transition-all ${item.bought ? 'item-bought' : ''}`;
+      div.style.borderColor = window.elementSdk?.config?.secondary_action_color || defaultConfig.secondary_action_color;
+      div.style.backgroundColor = window.elementSdk?.config?.surface_color || defaultConfig.surface_color;
+      div.dataset.itemId = item.__backendId;
+      
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'checkbox-custom';
+      checkbox.checked = item.bought;
+      checkbox.addEventListener('change', () => toggleBought(item));
+      
+      const contentDiv = document.createElement('div');
+      contentDiv.className = 'flex-1';
+      
+      const itemText = document.createElement('span');
+      itemText.className = 'item-name font-semibold text-base';
+      itemText.style.color = window.elementSdk?.config?.text_color || defaultConfig.text_color;
+      itemText.textContent = `${item.name} - ${item.quantity} ${item.unit}`;
+
+      contentDiv.appendChild(itemText);
+      
+      const deleteBtn = document.createElement('button');
+      deleteBtn.className = 'delete-btn px-3 py-2 rounded-lg text-white font-medium transition-colors';
+      deleteBtn.style.backgroundColor = '#ef4444';
+      deleteBtn.textContent = '🗑';
+      deleteBtn.addEventListener('click', () => deleteItem(item));
+      
+      div.appendChild(checkbox);
+      div.appendChild(contentDiv);
+      div.appendChild(deleteBtn);
+      
+      return div;
+    }
+
+    function updateItemElement(element, item) {
+      element.className = `shopping-item flex items-center gap-3 p-4 rounded-lg border-2 transition-all ${item.bought ? 'item-bought' : ''}`;
+      element.style.borderColor = window.elementSdk?.config?.secondary_action_color || defaultConfig.secondary_action_color;
+      
+      const checkbox = element.querySelector('.checkbox-custom');
+      checkbox.checked = item.bought;
+      
+      const itemText = element.querySelector('.item-name');
+      itemText.textContent = `${item.name} - ${item.quantity} ${item.unit}`;
+      itemText.style.color = window.elementSdk?.config?.text_color || defaultConfig.text_color;
+    }
+
+    function updateSummary() {
+      const total = items.length;
+      const bought = items.filter(item => item.bought).length;
+      const remaining = total - bought;
+      
+      document.getElementById('totalItems').textContent = total;
+      document.getElementById('boughtItems').textContent = bought;
+      document.getElementById('remainingItems').textContent = remaining;
+    }
+
+    async function addItem(e) {
+      e.preventDefault();
+      
+      if (items.length >= 999) {
+        const messageDiv = document.createElement('div');
+        messageDiv.className = 'fixed top-4 right-4 bg-red-500 text-white px-6 py-3 rounded-lg shadow-lg';
+        messageDiv.textContent = 'Maximum limit of 999 items reached. Please delete some items first.';
+        document.body.appendChild(messageDiv);
+        setTimeout(() => messageDiv.remove(), 3000);
+        return;
+      }
+      
+      const name = document.getElementById('itemName').value.trim();
+      const quantity = parseInt(document.getElementById('itemQuantity').value);
+      const unit = document.getElementById('itemUnit').value.trim();
+      
+      if (!name) return;
+      
+      const addButton = document.getElementById('addButton');
+      addButton.disabled = true;
+      addButton.textContent = 'Adding...';
+      
+      const newItem = {
+        id: Date.now().toString(),
+        name: name,
+        quantity: quantity,
+        unit: unit,
+        bought: false,
+        createdAt: new Date().toISOString()
+      };
+      
+      const result = await window.dataSdk.create(newItem);
+      
+      addButton.disabled = false;
+      addButton.innerHTML = `➕ <span id="addButtonText">${window.elementSdk?.config?.add_button_text || defaultConfig.add_button_text}</span>`;
+      
+      if (result.isOk) {
+        document.getElementById('addItemForm').reset();
+        document.getElementById('itemQuantity').value = '1';
+        document.getElementById('itemUnit').value = 'pcs';
+      } else {
+        const messageDiv = document.createElement('div');
+        messageDiv.className = 'fixed top-4 right-4 bg-red-500 text-white px-6 py-3 rounded-lg shadow-lg';
+        messageDiv.textContent = 'Failed to add item. Please try again.';
+        document.body.appendChild(messageDiv);
+        setTimeout(() => messageDiv.remove(), 3000);
+      }
+    }
+
+    async function toggleBought(item) {
+      const updatedItem = { ...item, bought: !item.bought };
+      const result = await window.dataSdk.update(updatedItem);
+      
+      if (!result.isOk) {
+        const messageDiv = document.createElement('div');
+        messageDiv.className = 'fixed top-4 right-4 bg-red-500 text-white px-6 py-3 rounded-lg shadow-lg';
+        messageDiv.textContent = 'Failed to update item. Please try again.';
+        document.body.appendChild(messageDiv);
+        setTimeout(() => messageDiv.remove(), 3000);
+      }
+    }
+
+    async function deleteItem(item) {
+      const result = await window.dataSdk.delete(item);
+      
+      if (!result.isOk) {
+        const messageDiv = document.createElement('div');
+        messageDiv.className = 'fixed top-4 right-4 bg-red-500 text-white px-6 py-3 rounded-lg shadow-lg';
+        messageDiv.textContent = 'Failed to delete item. Please try again.';
+        document.body.appendChild(messageDiv);
+        setTimeout(() => messageDiv.remove(), 3000);
+      }
+    }
+
+    async function onConfigChange(config) {
+      const appDiv = document.getElementById('app');
+      appDiv.style.backgroundColor = config.background_color || defaultConfig.background_color;
+      
+      const listTitle = document.getElementById('listTitle');
+      listTitle.textContent = config.list_title || defaultConfig.list_title;
+      listTitle.style.color = config.text_color || defaultConfig.text_color;
+      listTitle.style.fontFamily = `${config.font_family || defaultConfig.font_family}, system-ui, sans-serif`;
+      listTitle.style.fontSize = `${(config.font_size || defaultConfig.font_size) * 2}px`;
+      
+      const emptyMessage = document.getElementById('emptyMessage');
+      emptyMessage.textContent = config.empty_message || defaultConfig.empty_message;
+      emptyMessage.style.color = config.secondary_action_color || defaultConfig.secondary_action_color;
+      emptyMessage.style.fontFamily = `${config.font_family || defaultConfig.font_family}, system-ui, sans-serif`;
+      emptyMessage.style.fontSize = `${(config.font_size || defaultConfig.font_size) * 1.25}px`;
+      
+      const addButton = document.getElementById('addButton');
+      addButton.style.backgroundColor = config.primary_action_color || defaultConfig.primary_action_color;
+      addButton.style.fontFamily = `${config.font_family || defaultConfig.font_family}, system-ui, sans-serif`;
+      addButton.style.fontSize = `${config.font_size || defaultConfig.font_size}px`;
+      
+      const addButtonText = document.getElementById('addButtonText');
+      if (addButtonText) {
+        addButtonText.textContent = config.add_button_text || defaultConfig.add_button_text;
+      }
+      
+      const inputs = document.querySelectorAll('input[type="text"], input[type="number"]');
+      inputs.forEach(input => {
+        input.style.fontFamily = `${config.font_family || defaultConfig.font_family}, system-ui, sans-serif`;
+        input.style.fontSize = `${config.font_size || defaultConfig.font_size}px`;
+        input.style.color = config.text_color || defaultConfig.text_color;
+        input.style.borderColor = config.secondary_action_color || defaultConfig.secondary_action_color;
+      });
+      
+      renderItems();
+    }
+
+    if (window.elementSdk) {
+      window.elementSdk.init({
+        defaultConfig,
+        onConfigChange,
+        mapToCapabilities: (config) => ({
+          recolorables: [
+            {
+              get: () => config.background_color || defaultConfig.background_color,
+              set: (value) => {
+                config.background_color = value;
+                window.elementSdk.setConfig({ background_color: value });
+              }
+            },
+            {
+              get: () => config.surface_color || defaultConfig.surface_color,
+              set: (value) => {
+                config.surface_color = value;
+                window.elementSdk.setConfig({ surface_color: value });
+              }
+            },
+            {
+              get: () => config.text_color || defaultConfig.text_color,
+              set: (value) => {
+                config.text_color = value;
+                window.elementSdk.setConfig({ text_color: value });
+              }
+            },
+            {
+              get: () => config.primary_action_color || defaultConfig.primary_action_color,
+              set: (value) => {
+                config.primary_action_color = value;
+                window.elementSdk.setConfig({ primary_action_color: value });
+              }
+            },
+            {
+              get: () => config.secondary_action_color || defaultConfig.secondary_action_color,
+              set: (value) => {
+                config.secondary_action_color = value;
+                window.elementSdk.setConfig({ secondary_action_color: value });
+              }
+            }
+          ],
+          borderables: [],
+          fontEditable: {
+            get: () => config.font_family || defaultConfig.font_family,
+            set: (value) => {
+              config.font_family = value;
+              window.elementSdk.setConfig({ font_family: value });
+            }
+          },
+          fontSizeable: {
+            get: () => config.font_size || defaultConfig.font_size,
+            set: (value) => {
+              config.font_size = value;
+              window.elementSdk.setConfig({ font_size: value });
+            }
+          }
+        }),
+        mapToEditPanelValues: (config) => new Map([
+          ["list_title", config.list_title || defaultConfig.list_title],
+          ["add_button_text", config.add_button_text || defaultConfig.add_button_text],
+          ["empty_message", config.empty_message || defaultConfig.empty_message]
+        ])
+      });
+    }
+
+    document.getElementById('addItemForm').addEventListener('submit', addItem);
+    
+    initializeApp();
+  </script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9af819cff5fa7a30',t:'MTc2NTk5MjEyOC4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
